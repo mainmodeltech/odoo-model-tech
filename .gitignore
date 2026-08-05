@@ -1,0 +1,3 @@
+# Secrets locaux (dev) — jamais commit. Staging/prod utilisent l'onglet
+# Environment de Dokploy, pas ce fichier.
+.env

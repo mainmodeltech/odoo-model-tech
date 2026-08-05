@@ -1,0 +1,27 @@
+# docker-compose.override.yml — surcouche LOCALE (environnement dev), fusionnée
+# automatiquement par `docker compose up` quand ce fichier est à côté de
+# docker-compose.yml. Pas besoin de -f, pas d'action manuelle.
+#
+# Dokploy, lui, ne lit QUE docker-compose.yml (Compose Path défini dans son UI),
+# donc ce fichier n'a AUCUN effet en staging/prod — inutile de le retirer avant
+# de déployer.
+#
+# Rôle :
+# - Publier les ports sur l'hôte pour tester dans un navigateur/Adminer en local.
+# - Rendre "dokploy-network" utilisable sans qu'il existe déjà sur la machine
+#   (en prod, ce réseau est créé par Dokploy ; en local, on le laisse Compose
+#   le créer lui-même).
+
+services:
+  odoo:
+    ports:
+      - "8069:8069"
+      - "8072:8072"
+
+  adminer:
+    ports:
+      - "8080:8080"
+
+networks:
+  dokploy-network:
+    external: false

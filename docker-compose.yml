@@ -1,0 +1,92 @@
+# docker-compose.yml — déployé par Dokploy (mode Docker Compose)
+#
+# IMPORTANT / spécificités Dokploy :
+# - NE PAS mettre de labels Traefik ici : Dokploy les injecte lui-même quand tu
+#   configures un "Domain" sur le service dans son UI (onglet Domains).
+# - NE PAS exposer de ports vers l'hôte pour Odoo : Dokploy route le trafic en
+#   interne via son réseau "dokploy-network". Tu indiques juste le port du conteneur
+#   (8069) dans la config Domain de l'UI.
+# - Les variables (${...}) sont fournies via l'onglet "Environment" de Dokploy,
+#   PAS via un fichier .env versionné. Le même fichier sert donc pour staging ET prod ;
+#   c'est la valeur des variables qui diffère entre les deux apps Dokploy.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${DB_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  odoo:
+    image: odoo:17
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOST: db
+      USER: ${DB_USER}
+      PASSWORD: ${DB_PASSWORD}
+      # Odoo lit cette variable et l'utilise comme master password (admin_passwd).
+      ADMIN_PASSWORD: ${ODOO_MASTER_PASSWORD}
+    # Au démarrage : on copie la config (montée en lecture seule) vers un emplacement
+    # inscriptible, on y injecte le master password depuis la variable d'env, puis on
+    # lance Odoo. Aucun secret n'est ainsi versionné dans le repo.
+    command: >
+      bash -c "cp /etc/odoo/odoo.conf /tmp/odoo.conf &&
+      echo \"admin_passwd = $$ADMIN_PASSWORD\" >> /tmp/odoo.conf &&
+      echo \"db_user = $$USER\" >> /tmp/odoo.conf &&
+      echo \"db_password = $$PASSWORD\" >> /tmp/odoo.conf &&
+      exec odoo --config=/tmp/odoo.conf"
+    volumes:
+      - odoo-web-data:/var/lib/odoo
+      - ./config/odoo.conf:/etc/odoo/odoo.conf:ro
+      - ./addons:/mnt/extra-addons
+    restart: unless-stopped
+    # Le service doit être joignable par le Traefik de Dokploy :
+    networks:
+      - internal
+      - dokploy-network
+    # PAS de section "ports:" — Dokploy gère l'exposition via Domains (port cible 8069).
+    # Le websocket Odoo (port 8072) : voir le guide, on ajoute un 2e Domain sur /websocket.
+    # (En local : voir docker-compose.override.yml, fusionné automatiquement par `docker compose`.)
+
+  adminer:
+    image: adminer:latest
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Pré-remplit le serveur cible dans le formulaire de login Adminer
+      ADMINER_DEFAULT_SERVER: db
+    restart: unless-stopped
+    networks:
+      - internal          # pour joindre Postgres (db)
+      - dokploy-network   # pour que Dokploy puisse lui router un Domain
+    # PAS de "ports:" — tu exposes Adminer via un Domain Dokploy sur le port conteneur 8080.
+    # SÉCURITÉ : mets-le sur un sous-domaine dédié (ex: db-compta.model-technologie.com)
+    # et protège-le (Basic Auth dans l'UI Dokploy, ou ne l'active que temporairement).
+    # (En local : voir docker-compose.override.yml, fusionné automatiquement par `docker compose`.)
+
+volumes:
+  db-data:
+  odoo-web-data:
+
+networks:
+  internal:
+    # réseau privé Odoo <-> Postgres, non exposé
+    internal: true
+  dokploy-network:
+    # réseau partagé créé par Dokploy — permet à son Traefik de router vers Odoo
+    external: true
