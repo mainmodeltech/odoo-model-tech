@@ -22,7 +22,7 @@ services:
       - db-data:/var/lib/postgresql/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${DB_USER}"]
+      test: ["CMD", "pg_isready", "-U", "${DB_USER}", "-d", "postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
